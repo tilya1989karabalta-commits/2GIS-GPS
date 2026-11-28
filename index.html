@@ -1,0 +1,433 @@
+
+<!DOCTYPE html>
+<html lang="ky">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="theme-color" content="#071629">
+<title>TILATA GPS PRO</title>
+
+<link rel="stylesheet"
+href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+
+<style>
+*{box-sizing:border-box}
+body{
+ margin:0;
+ background:#071629;
+ color:white;
+ font-family:Arial,sans-serif;
+}
+header{
+ padding:22px 16px;
+ background:linear-gradient(135deg,#102d50,#071629);
+ text-align:center;
+ border-bottom:1px solid #24415e;
+}
+header h1{margin:0;color:#40c8ff;font-size:25px}
+header p{color:#9bbbd5;font-size:12px}
+.container{padding:15px;max-width:750px;margin:auto}
+.card{
+ background:#10243b;
+ border:1px solid #234663;
+ border-radius:16px;
+ padding:17px;
+ margin-bottom:14px;
+}
+.status{
+ display:flex;align-items:center;gap:10px;
+ color:#a9d8f6;font-size:14px;
+}
+.dot{
+ width:11px;height:11px;border-radius:50%;
+ background:#ffb52e;
+}
+.dot.active{background:#23e69b;box-shadow:0 0 12px #23e69b}
+button{
+ width:100%;padding:15px;border:0;
+ border-radius:12px;font-size:15px;
+ font-weight:bold;cursor:pointer;margin-top:9px;
+}
+.primary{background:#16a8ef;color:#00182b}
+.secondary{background:#203d59;color:white}
+.green{background:#13b981;color:#001d16}
+button:disabled{opacity:.5}
+#map{
+ height:330px;width:100%;
+ border-radius:13px;
+ background:#203d59;
+}
+.label{font-size:12px;color:#8daec8;margin-bottom:7px}
+.address{
+ font-size:18px;font-weight:bold;
+ line-height:1.5;color:#fff;
+ overflow-wrap:anywhere;
+}
+.value{
+ color:#40c8ff;font-size:14px;
+ overflow-wrap:anywhere;
+}
+.grid{
+ display:grid;grid-template-columns:1fr 1fr;gap:10px;
+}
+.smallbox{
+ background:#091a2d;border-radius:10px;padding:12px;
+}
+.smallbox b{font-size:12px;color:#8daec8}
+.smallbox div{margin-top:7px;font-size:14px}
+footer{text-align:center;color:#66849f;font-size:11px;padding:20px}
+</style>
+</head>
+
+<body>
+<header>
+<h1>📍 TILATA GPS PRO</h1>
+<p>SMART LOCATION & EXACT ADDRESS FINDER</p>
+</header>
+
+<div class="container">
+
+<div class="card">
+<div class="status">
+<span class="dot" id="dot"></span>
+<span id="status">GPS даяр. Жайгашкан жерди аныкта.</span>
+</div>
+
+<button class="primary" onclick="startGPS()">
+📍 МЕНИН ЖАЙГАШКАН ЖЕРИМДИ ТАП
+</button>
+
+<button class="secondary" onclick="stopGPS()">
+GPS ТОКТОТУУ
+</button>
+</div>
+
+<div class="card">
+<div class="label">📌 СЕНИН ТАК ДАРЕГИҢ</div>
+<div class="address" id="address">
+Азырынча аныктала элек
+</div>
+<p class="value" id="details">
+GPS иштетилгенден кийин дарек чыгат.
+</p>
+<button class="green" onclick="copyAddress()">
+📋 ДАРЕКТИ КӨЧҮРҮҮ
+</button>
+</div>
+
+<div class="card">
+<div class="label">🗺️ КАРТАДАГЫ ЖАЙГАШКАН ЖЕРИҢ</div>
+<div id="map"></div>
+<button class="secondary" onclick="open2GIS()">
+2GIS КАРТАСЫНДА АЧУУ
+</button>
+<button class="secondary" onclick="openGoogle()">
+GOOGLE MAPS АЧУУ
+</button>
+</div>
+
+<div class="card">
+<div class="label">📡 GPS МААЛЫМАТТАРЫ</div>
+<div class="grid">
+<div class="smallbox">
+<b>LATITUDE</b>
+<div id="lat">---</div>
+</div>
+<div class="smallbox">
+<b>LONGITUDE</b>
+<div id="lon">---</div>
+</div>
+<div class="smallbox">
+<b>GPS ТАКТЫГЫ</b>
+<div id="accuracy">---</div>
+</div>
+<div class="smallbox">
+<b>БИЙИКТИК</b>
+<div id="altitude">---</div>
+</div>
+<div class="smallbox">
+<b>ЫЛДАМДЫК</b>
+<div id="speed">---</div>
+</div>
+<div class="smallbox">
+<b>БАГЫТ</b>
+<div id="heading">---</div>
+</div>
+</div>
+</div>
+
+<div class="card">
+<div class="label">🌍 КООРДИНАТТАР</div>
+<div class="value" id="coordinates">---</div>
+<button class="secondary" onclick="copyCoordinates()">
+КООРДИНАТТАРДЫ КӨЧҮРҮҮ
+</button>
+</div>
+
+</div>
+
+<footer>
+TILATA GPS PRO © 2026<br>
+Smart GPS • Location • Address Finder
+</footer>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+
+<script>
+let map = L.map('map').setView([42.87,74.59],6);
+
+L.tileLayer(
+'https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',
+{
+ maxZoom:19,
+ attribution:'© OpenStreetMap'
+}).addTo(map);
+
+let marker = null;
+let circle = null;
+let watchID = null;
+let currentLat = null;
+let currentLon = null;
+let currentAddress = "";
+let lastReverse = 0;
+let reverseBusy = false;
+
+function setStatus(message,active=false){
+ document.getElementById('status').textContent=message;
+ document.getElementById('dot').className=
+ active?'dot active':'dot';
+}
+
+function startGPS(){
+ if(!navigator.geolocation){
+  setStatus("Бул браузер GPS колдобойт");
+  return;
+ }
+
+ setStatus("GPS сигнал изделүүдө...");
+ navigator.geolocation.getCurrentPosition(
+  updateLocation,
+  gpsError,
+  {
+   enableHighAccuracy:true,
+   timeout:30000,
+   maximumAge:0
+  }
+ );
+
+ if(watchID===null){
+  watchID=navigator.geolocation.watchPosition(
+   updateLocation,
+   gpsError,
+   {
+    enableHighAccuracy:true,
+    timeout:30000,
+    maximumAge:3000
+   }
+  );
+ }
+}
+
+function stopGPS(){
+ if(watchID!==null){
+  navigator.geolocation.clearWatch(watchID);
+  watchID=null;
+ }
+ setStatus("GPS токтотулду");
+}
+
+function gpsError(error){
+ let message="GPS катасы";
+ if(error.code===1)
+  message="GPS уруксаты берилген жок. Браузерден уруксат бер.";
+ if(error.code===2)
+  message="GPS сигнал табылган жок.";
+ if(error.code===3)
+  message="GPS убактысы бүттү. Кайра аракет кыл.";
+
+ setStatus(message);
+}
+
+function updateLocation(position){
+ const c=position.coords;
+
+ currentLat=c.latitude;
+ currentLon=c.longitude;
+
+ document.getElementById('lat').textContent=
+ currentLat.toFixed(7);
+
+ document.getElementById('lon').textContent=
+ currentLon.toFixed(7);
+
+ document.getElementById('accuracy').textContent=
+ Math.round(c.accuracy)+" метр";
+
+ document.getElementById('altitude').textContent=
+ c.altitude===null?"Белгисиз":
+ Math.round(c.altitude)+" м";
+
+ document.getElementById('speed').textContent=
+ c.speed===null?"Белгисиз":
+ (c.speed*3.6).toFixed(1)+" км/саат";
+
+ document.getElementById('heading').textContent=
+ c.heading===null?"Белгисиз":
+ Math.round(c.heading)+"°";
+
+ document.getElementById('coordinates').textContent=
+ currentLat+", "+currentLon;
+
+ const point=[currentLat,currentLon];
+
+ if(marker){
+  marker.setLatLng(point);
+ }else{
+  marker=L.marker(point).addTo(map);
+ }
+
+ if(circle) map.removeLayer(circle);
+
+ circle=L.circle(point,{
+  radius:c.accuracy,
+  color:'#16a8ef',
+  fillOpacity:0.12
+ }).addTo(map);
+
+ map.setView(point,18);
+
+ setStatus(
+  "GPS активдүү • Тактык: "+Math.round(c.accuracy)+" м",
+  true
+ );
+
+ if(!reverseBusy && Date.now()-lastReverse>5000){
+  reverseAddress(currentLat,currentLon);
+ }
+}
+
+async function reverseAddress(lat,lon){
+ if(reverseBusy)return;
+
+ reverseBusy=true;
+ lastReverse=Date.now();
+
+ try{
+  const url=
+  "https://nominatim.openstreetmap.org/reverse"+
+  "?format=jsonv2"+
+  "&lat="+encodeURIComponent(lat)+
+  "&lon="+encodeURIComponent(lon)+
+  "&zoom=18"+
+  "&addressdetails=1";
+
+  const response=await fetch(url,{
+   headers:{"Accept":"application/json"}
+  });
+
+  if(!response.ok)throw new Error("Address service error");
+
+  const data=await response.json();
+
+  if(lat!==currentLat || lon!==currentLon)return;
+
+  const a=data.address||{};
+
+  const road=a.road||a.pedestrian||
+   a.residential||a.footway||"";
+
+  const house=a.house_number||"";
+  const city=a.city||a.town||a.village||
+   a.municipality||a.county||"";
+  const district=a.suburb||a.neighbourhood||"";
+  const region=a.state||"";
+  const country=a.country||"";
+
+  let parts=[];
+
+  if(country)parts.push(country);
+  if(region)parts.push(region);
+  if(city)parts.push(city);
+  if(district)parts.push(district);
+
+  if(road){
+   parts.push(road+(house?" "+house:""));
+  }
+
+  currentAddress=parts.length?
+   parts.join(", "):
+   (data.display_name||"Дарек табылган жок");
+
+  document.getElementById('address').textContent=
+   currentAddress;
+
+  document.getElementById('details').textContent=
+   "Дарек картадагы маалымат боюнча аныкталды.";
+
+ }catch(error){
+  document.getElementById('details').textContent=
+   "Дарек серверинен маалымат алынган жок. GPS координаттары сакталды.";
+ }finally{
+  reverseBusy=false;
+ }
+}
+
+function copyAddress(){
+ if(!currentAddress){
+  alert("Адегенде GPS иштетиңиз");
+  return;
+ }
+ copyText(currentAddress);
+}
+
+function copyCoordinates(){
+ if(currentLat===null)return;
+ copyText(currentLat+", "+currentLon);
+}
+
+function copyText(text){
+ if(navigator.clipboard && window.isSecureContext){
+  navigator.clipboard.writeText(text)
+   .then(()=>alert("Көчүрүлдү!"))
+   .catch(()=>fallbackCopy(text));
+ }else{
+  fallbackCopy(text);
+ }
+}
+
+function fallbackCopy(text){
+ const el=document.createElement("textarea");
+ el.value=text;
+ document.body.appendChild(el);
+ el.select();
+ document.execCommand("copy");
+ el.remove();
+ alert("Көчүрүлдү!");
+}
+
+function open2GIS(){
+ if(currentLat===null){
+  alert("Адегенде GPS иштетиңиз");
+  return;
+ }
+ window.open(
+  "https://2gis.kg/search/"+
+  encodeURIComponent(currentLat+","+currentLon),
+  "_blank"
+ );
+}
+
+function openGoogle(){
+ if(currentLat===null){
+  alert("Адегенде GPS иштетиңиз");
+  return;
+ }
+ window.open(
+  "https://www.google.com/maps?q="+
+  currentLat+","+currentLon,
+  "_blank"
+ );
+}
+</script>
+</body>
+</html>
